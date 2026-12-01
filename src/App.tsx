@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { DEFAULT_MODEL, MODELS, CLAUDE_DEFAULT_MODEL, CLAUDE_MODELS, loadSelection, saveSelection, type Selection, type ConnectionTarget } from "./selection";
+import { isValidModelName, loadSelection, saveSelection, type Selection, type ConnectionTarget } from "./selection";
 import "./App.css";
 
 type Account = { email: string; balance: number };
@@ -39,19 +39,26 @@ export default function App() {
   const [keysLoading, setKeysLoading] = useState(false);
   const [keyError, setKeyError] = useState("");
   const [keyLoadAttempt, setKeyLoadAttempt] = useState(0);
-  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelNotice, setModelNotice] = useState("");
+  const [modelError, setModelError] = useState("");
   const [groupNotice, setGroupNotice] = useState("");
   const [keyNotice, setKeyNotice] = useState("");
   const [selectionError, setSelectionError] = useState("");
   const savedSelection = useRef<Selection | null>(null);
+  const modelRequest = useRef(0);
   const [restoringSession, setRestoringSession] = useState(true);
   const [rememberCredentials, setRememberCredentials] = useState(false);
+  const selectedModelRef = useRef(selectedModel);
+  selectedModelRef.current = selectedModel;
   const accountEmail = account?.email;
   const isClaude = target === "claude";
   const platform = isClaude ? "anthropic" : "openai";
   const platformLabel = isClaude ? "Claude" : "OpenAI";
-  const defaultModel = isClaude ? CLAUDE_DEFAULT_MODEL : DEFAULT_MODEL;
   const keysReady = !!selectedGroupId && loadedKeyGroupId === selectedGroupId && !keysLoading && !keyError;
+  const modelOptions = selectedModel && !models.includes(selectedModel) ? [selectedModel, ...models] : models;
 
   function rememberSelection(selection: Selection) {
     if (!accountEmail) return;
@@ -63,6 +70,41 @@ export default function App() {
       setSelectionError("本次选择可正常使用，但无法保存，下次打开时需要重新选择。");
     }
   }
+
+  useEffect(() => {
+    const request = ++modelRequest.current;
+    const groupId = selectedGroupId;
+    const keyId = selectedKeyId;
+    setModels([]);
+    setModelNotice("");
+    setModelError("");
+    if (!accountEmail || !keysReady || !keyId) {
+      setModelsLoading(false);
+      return;
+    }
+    setModelsLoading(true);
+
+    async function loadModels() {
+      try {
+        const list = await invoke<string[]>("list_models", { groupId: Number(groupId), keyId: Number(keyId), platform });
+        if (request !== modelRequest.current) return;
+        setModels(list);
+        const current = selectedModelRef.current;
+        const nextModel = list.includes(current) ? current : list[0];
+        if (nextModel !== current) {
+          setSelectedModel(nextModel);
+          if (current) setModelNotice(`上次选择的模型已不可用，已选择 ${nextModel}，请确认。`);
+        }
+        rememberSelection({ groupId, keyId, model: nextModel });
+      } catch (reason) {
+        if (request === modelRequest.current) setModelError(String(reason));
+      } finally {
+        if (request === modelRequest.current) setModelsLoading(false);
+      }
+    }
+
+    void loadModels();
+  }, [accountEmail, selectedGroupId, selectedKeyId, keysReady, target]);
 
   useEffect(() => {
     let active = true;
@@ -98,7 +140,7 @@ export default function App() {
     } catch {
       setSelectionError("无法读取上次选择，请重新选择分组、密钥和模型。");
     }
-    setSelectedModel(savedSelection.current?.model ?? defaultModel);
+    setSelectedModel(savedSelection.current?.model ?? "");
     setGroupsLoading(true);
 
     async function loadGroups() {
@@ -155,7 +197,7 @@ export default function App() {
         if (savedKeyId && !restoredKey) {
           setKeyNotice(keys.length ? "上次选择的密钥已不可用，已选择其他可用密钥，请确认。" : "上次选择的密钥已不可用，请创建密钥。");
         }
-        rememberSelection({ groupId: selectedGroupId, keyId, model: saved?.model ?? defaultModel });
+        rememberSelection({ groupId: selectedGroupId, keyId, model: saved?.model ?? "" });
       } catch (reason) {
         if (active) setKeyError(String(reason));
       } finally {
@@ -173,7 +215,8 @@ export default function App() {
     setGroups([]); setSelectedGroupId(""); setGroupKeys([]); setSelectedKeyId(""); setLoadedKeyGroupId("");
     setGroupsLoading(true); setKeysLoading(false); setGroupError(""); setKeyError("");
     setGroupNotice(""); setKeyNotice(""); setSelectionError(""); setStatus(""); setError("");
-    setSelectedModel(next === "claude" ? CLAUDE_DEFAULT_MODEL : DEFAULT_MODEL);
+    setSelectedModel("");
+    modelRequest.current += 1; setModels([]); setModelsLoading(false); setModelNotice(""); setModelError("");
     savedSelection.current = null;
   }
 
@@ -220,7 +263,7 @@ export default function App() {
       setError("请选择当前分组的 API 密钥。"); return;
     }
     const model = selectedModel.trim();
-    if (isClaude && !CLAUDE_MODELS.includes(model)) { setError("请选择有效的 Claude 模型。"); return; }
+    if (!isValidModelName(model)) { setError("请选择模型。"); return; }
     setBusy(true); setError(""); setStatus(isClaude ? "正在保存 Claude Code 配置..." : "正在保存配置并重新启动 ChatGPT...");
     try {
       const result = isClaude
@@ -259,7 +302,7 @@ export default function App() {
     finally { setBusy(false); }
   }
 
-  async function signOut() { await invoke("logout"); setAccount(null); setPassword(""); setStatus(""); setError(""); setGroups([]); setSelectedGroupId(""); setGroupError(""); setGroupNotice(""); setGroupsLoading(false); setGroupKeys([]); setSelectedKeyId(""); setLoadedKeyGroupId(""); setKeyError(""); setKeyNotice(""); setSelectionError(""); savedSelection.current = null; setKeysLoading(false); setSelectedModel(DEFAULT_MODEL); }
+  async function signOut() { await invoke("logout"); setAccount(null); setPassword(""); setStatus(""); setError(""); setGroups([]); setSelectedGroupId(""); setGroupError(""); setGroupNotice(""); setGroupsLoading(false); setGroupKeys([]); setSelectedKeyId(""); setLoadedKeyGroupId(""); setKeyError(""); setKeyNotice(""); setSelectionError(""); savedSelection.current = null; setKeysLoading(false); setSelectedModel(""); modelRequest.current += 1; setModels([]); setModelsLoading(false); setModelNotice(""); setModelError(""); }
 
   async function openPurchase() {
     try { await openUrl("https://codex.ximuai.com/purchase"); }
@@ -346,14 +389,17 @@ export default function App() {
           <button className="secondary-button create-key-button" type="button" onClick={() => void createKey()} disabled={busy}>{creatingKey ? "正在创建..." : "创建密钥"}</button>
         </>}
       </div>}
-      {selectedGroupId && <div className="group-field">
+      {selectedGroupId && <div className="group-field" aria-busy={modelsLoading}>
         <label htmlFor="codex-model">模型</label>
-        <select id="codex-model" value={selectedModel} onChange={(event) => { const model = event.target.value; setSelectedModel(model); rememberSelection({ groupId: selectedGroupId, keyId: selectedKeyId || (savedSelection.current?.groupId === selectedGroupId ? savedSelection.current.keyId : ""), model }); }} disabled={busy}>
-          {(isClaude ? CLAUDE_MODELS : MODELS).map((model) => <option key={model} value={model}>{model}</option>)}
+        <select id="codex-model" value={selectedModel} onChange={(event) => { const model = event.target.value; setSelectedModel(model); rememberSelection({ groupId: selectedGroupId, keyId: selectedKeyId || (savedSelection.current?.groupId === selectedGroupId ? savedSelection.current.keyId : ""), model }); }} disabled={busy || modelsLoading || modelOptions.length === 0}>
+          {modelOptions.length === 0 && <option value="" disabled>{modelsLoading ? "正在获取模型..." : modelError ? "模型获取失败" : "请先选择 API 密钥"}</option>}
+          {modelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
         </select>
+        {modelError && <div className="group-feedback"><p role="alert">{modelError.replace(/[。.]$/, "")}，可点击 API 密钥右侧的“刷新”重试。</p></div>}
+        {modelNotice && <p className="subtle key-hint" role="status">{modelNotice}</p>}
       </div>}
       {selectionError && <p className="subtle key-hint" role="alert">{selectionError}</p>}
-      <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : "启动ChatGPT"}</button>
+      <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || modelsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : "启动ChatGPT"}</button>
       <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : "保存配置后会重新启动 ChatGPT，正在进行的任务会中断。"}</p>
       {!isClaude && <button className="secondary-button restore-button" onClick={() => void resetChatGPTLogin()} disabled={busy} type="button">恢复原 ChatGPT 配置</button>}
       </div>

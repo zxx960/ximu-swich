@@ -1,8 +1,6 @@
 use serde_json::Value;
 use std::{fs, path::{Path, PathBuf}};
 
-const MODELS: &[&str] = &["claude-sonnet-5", "claude-opus-5-5", "claude-fable-5-1"];
-
 pub fn settings_path() -> Result<PathBuf, String> {
     let dir = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|value| !value.is_empty()) {
         Some(dir) => PathBuf::from(dir),
@@ -12,8 +10,8 @@ pub fn settings_path() -> Result<PathBuf, String> {
 }
 
 pub fn validate_model(model: &str) -> Result<(), String> {
-    if !MODELS.contains(&model) {
-        return Err("请选择有效的 Claude 模型。".to_owned());
+    if !crate::valid_model_name(model) {
+        return Err("请选择有效的模型。".to_owned());
     }
     Ok(())
 }
@@ -80,17 +78,18 @@ mod tests {
         }
         assert!(merge_settings(None, "test-only", "").is_err());
         assert!(merge_settings(None, "test-only", "model\ninvalid").is_err());
-        assert!(merge_settings(None, "test-only", "claude-sonnet-custom").is_err());
     }
 
     #[test]
     fn supported_models_are_written_to_both_settings() {
-        for model in MODELS {
+        for model in ["claude-sonnet-5", "claude-opus-5-5", "claude-fable-5-1"] {
             let saved: Value = serde_json::from_slice(&merge_settings(None, "test-only", model).unwrap()).unwrap();
-            assert_eq!(saved["model"], *model);
-            assert_eq!(saved["env"]["ANTHROPIC_MODEL"], *model);
+            assert_eq!(saved["model"], model);
+            assert_eq!(saved["env"]["ANTHROPIC_MODEL"], model);
         }
-        assert!(validate_model("sonnet").is_err());
+        assert!(validate_model("").is_err());
+        assert!(validate_model("claude\nsonnet").is_err());
+        assert!(validate_model("sonnet").is_ok());
     }
 
     #[test]

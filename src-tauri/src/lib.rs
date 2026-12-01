@@ -12,15 +12,6 @@ mod files;
 
 const API_BASE: &str = "https://codex.ximuai.com/api/v1";
 const CODEX_BASE_URL: &str = "https://codex.ximuai.com";
-const CODEX_MODELS: &[&str] = &[
-    "gpt-6.1-sol",
-    "gpt-6.2-sol",
-    "gpt-6.2-astra",
-    "gpt-6-sol",
-    "gpt-6-astra",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-];
 const KEY_NAME: &str = "西牧ai";
 
 #[derive(Default)] struct AppState { session: Mutex<Option<Session>> }
@@ -53,6 +44,8 @@ struct Session {
 #[derive(Serialize)] struct ResetLoginResult { launch_error: Option<String> }
 #[derive(Serialize)] struct ConfigureClaudeResult { balance: f64, key: AvailableKey }
 #[derive(Serialize)] struct CreateKeyResult { key: AvailableKey, key_created: bool }
+#[derive(Deserialize)] struct ModelEntry { id: String }
+#[derive(Deserialize)] struct ModelList { data: Vec<ModelEntry> }
 
 fn err(message: impl Into<String>) -> String { message.into() }
 
@@ -206,8 +199,13 @@ fn reset_login_files(
     Ok(())
 }
 
+pub(crate) fn valid_model_name(model: &str) -> bool {
+    !model.is_empty() && model.chars().count() <= 128
+        && model.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | ':' | '/' | '-'))
+}
+
 fn codex_config(model: &str) -> Result<String, String> {
-    if !CODEX_MODELS.contains(&model) { return Err(err("请选择有效的模型。")); }
+    if !valid_model_name(model) { return Err(err("请选择有效的模型。")); }
     let platform_config = if cfg!(windows) { "windows_wsl_setup_acknowledged = true\n" } else { "cli_auth_credentials_store = \"file\"\n" };
     let config = format!("model_provider = \"custom\"\nmodel = \"{model}\"\nreview_model = \"{model}\"\nmodel_reasoning_effort = \"high\"\ndisable_response_storage = true\nnetwork_access = \"enabled\"\n{platform_config}\n[model_providers.custom]\nname = \"custom\"\nbase_url = \"{CODEX_BASE_URL}\"\nwire_api = \"responses\"\nrequires_openai_auth = true\n\n[features]\ngoals = true\n");
     toml::from_str::<toml::Table>(&config).map_err(|_| err("生成的 Codex 配置无效。"))?;
@@ -369,6 +367,30 @@ async fn create_group_key(state: State<'_, AppState>, group_id: i64, platform: S
     Ok(CreateKeyResult { key: api_key.available(), key_created })
 }
 
+async fn fetch_models(client: &Client, secret: &str) -> Result<Vec<String>, String> {
+    let list: ModelList = request_json(client.get(format!("{CODEX_BASE_URL}/v1/models")).bearer_auth(secret)).await?;
+    let mut models = Vec::new();
+    for entry in list.data {
+        if valid_model_name(&entry.id) && !models.contains(&entry.id) {
+            models.push(entry.id);
+        }
+    }
+    if models.is_empty() { return Err(err("该密钥暂无可用模型。")); }
+    Ok(models)
+}
+
+#[tauri::command]
+async fn list_models(state: State<'_, AppState>, group_id: i64, key_id: i64, platform: String) -> Result<Vec<String>, String> {
+    let platform = platform.trim();
+    if platform != "openai" && platform != "anthropic" { return Err(err("不支持的客户端类型。")); }
+    let mut current = state.session.lock().await;
+    let session = current.as_mut().ok_or_else(|| err("请先登录。"))?;
+    let client = Client::new();
+    let api_key = resolve_group_key(&client, session, group_id, key_id, platform).await?;
+    drop(current);
+    fetch_models(&client, &api_key.key).await
+}
+
 #[tauri::command]
 async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: i64, model: String) -> Result<EnableResult, String> {
     let config = codex_config(&model)?;
@@ -404,7 +426,7 @@ async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, enable_codex, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
+pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, list_models, enable_codex, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
 
 #[cfg(test)]
 mod tests {
@@ -515,10 +537,10 @@ mod tests {
 
     #[test]
     fn selected_model_is_used_for_both_model_settings() {
-        for model in CODEX_MODELS {
+        for model in ["gpt-6.1-sol", "gpt-5.6-terra", "claude-sonnet-5"] {
             let config: toml::Table = toml::from_str(&codex_config(model).unwrap()).unwrap();
-            assert_eq!(config["model"].as_str(), Some(*model));
-            assert_eq!(config["review_model"].as_str(), Some(*model));
+            assert_eq!(config["model"].as_str(), Some(model));
+            assert_eq!(config["review_model"].as_str(), Some(model));
             assert_eq!(config["model_reasoning_effort"].as_str(), Some("high"));
             let provider = config["model_provider"].as_str().unwrap();
             assert_eq!(provider, "custom");
@@ -532,8 +554,17 @@ mod tests {
     #[test]
     fn unsupported_models_are_rejected() {
         assert!(codex_config("").is_err());
-        assert!(codex_config("unknown-model").is_err());
+        assert!(codex_config("unknown-model").is_ok());
         assert!(codex_config("gpt-6.1-sol\"\nnetwork_access = \"disabled").is_err());
+        assert!(codex_config("a b").is_err());
+        assert!(codex_config("x\"y").is_err());
+        assert!(codex_config(&"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn model_list_response_parses_ids() {
+        let list: ModelList = serde_json::from_value(serde_json::json!({"object":"list","data":[{"id":"gpt-x","object":"model"}]})).unwrap();
+        assert_eq!(list.data[0].id, "gpt-x");
     }
 
     #[test]

@@ -1,18 +1,10 @@
-export const DEFAULT_MODEL = "gpt-6.1-sol";
-export const MODELS = [
-  DEFAULT_MODEL,
-  "gpt-6.2-sol",
-  "gpt-6.2-astra",
-  "gpt-6-sol",
-  "gpt-6-astra",
-  "gpt-5.6-sol",
-  "gpt-5.6-terra",
-];
-export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-5";
-export const CLAUDE_MODELS = [CLAUDE_DEFAULT_MODEL, "claude-opus-5-5", "claude-fable-5-1"];
 export type ConnectionTarget = "chatgpt" | "claude";
 
 export type Selection = { groupId: string; keyId: string; model: string };
+
+export function isValidModelName(model: string) {
+  return /^[A-Za-z0-9._:\/-]{1,128}$/.test(model);
+}
 
 function storageKey(email: string, target: ConnectionTarget) {
   // Preserve the existing ChatGPT storage key when adding a separate Claude profile.
@@ -29,8 +21,7 @@ export function loadSelection(storage: Pick<Storage, "getItem">, email: string, 
     return {
       groupId: typeof saved.groupId === "string" && /^[1-9]\d*$/.test(saved.groupId) ? saved.groupId : "",
       keyId: typeof saved.keyId === "string" && /^[1-9]\d*$/.test(saved.keyId) ? saved.keyId : "",
-      model: typeof saved.model === "string" && (target === "claude" ? CLAUDE_MODELS.includes(saved.model) : MODELS.includes(saved.model))
-        ? saved.model : target === "claude" ? CLAUDE_DEFAULT_MODEL : DEFAULT_MODEL,
+      model: typeof saved.model === "string" && isValidModelName(saved.model) ? saved.model : "",
     };
   } catch {
     return null;

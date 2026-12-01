@@ -17,7 +17,7 @@
 1. Windows 双击 `西牧swich.exe`；macOS 打开 `西牧swich.app`。
 2. 输入 XimuAI 的邮箱和密码并登录；可按需勾选“保存账号和密码”。
 3. 确认显示的 API 账户余额；在余额下方切换“ChatGPT”或“Claude Code”tab。ChatGPT 仅显示 OpenAI 分组，Claude Code 仅显示 Anthropic 分组。登录或切换 tab 后会自动加载对应分组。
-4. 在余额下方选择密钥分组，程序会自动拉取该分组的可用 API 密钥；确认或选择密钥后，在其下方选择模型（默认 `gpt-6.1-sol`），再点击“启动ChatGPT”。若该分组没有可用密钥，需先点击密钥下方的“创建密钥”按钮。
+4. 在余额下方选择密钥分组，程序会自动拉取该分组的可用 API 密钥；确认或选择密钥后，程序会自动从中转站获取该密钥可用的模型；选择模型后，再点击“启动ChatGPT”。若该分组没有可用密钥，需先点击密钥下方的“创建密钥”按钮。
 5. 程序会先检查客户端安装状态，再保存配置，随后关闭现有客户端并等待退出，再通过系统应用服务重新打开，让新配置生效。Windows 关闭所选应用的进程树；macOS 关闭所选应用及其应用包内的已注册辅助应用，等待正常退出，超过 5 秒尝试强制退出，10 秒后仍未退出则停止并报错。客户端尚未运行时则直接启动。
 
 每次点击“启动ChatGPT”都会重新启动客户端，正在进行的任务会中断。仅关闭所选应用范围内的进程，不按名称批量终止其他 CLI 或 IDE。未安装客户端时会提示安装，不会覆盖配置；关闭失败或等待退出超时会停止后续启动并提示手动退出后重试；配置保存成功但重启失败时，会明确提示“配置已保存，但客户端未能按新配置启动”。
@@ -38,7 +38,7 @@
 
 ## Claude Code CLI 配置
 
-在“Claude Code”tab 选择 Anthropic 分组及其 API 密钥，再选择模型，点击“保存 Claude Code 配置”。模型下拉框依次提供 `claude-sonnet-5`、`claude-opus-5-5`、`claude-fable-5-1`，默认选择第一个 `claude-sonnet-5`；已保存的有效选择会继续回显，旧版模型别名或自定义选择会回退到默认模型。
+在“Claude Code”tab 选择 Anthropic 分组及其 API 密钥，再获取并选择模型，点击“保存 Claude Code 配置”。选定密钥后会自动从中转站获取该密钥可用的模型；获取失败时可点击 API 密钥右侧的“刷新”重试；获取完成前显示上次保存的模型；已保存的模型不在新列表中时会自动选中第一个并提示确认。
 
 程序重新验证分组平台和密钥可用状态后，将配置合并写入用户主目录下的 `.claude/settings.json`（Windows 为 `%USERPROFILE%\.claude\settings.json`，macOS 为 `~/.claude/settings.json`）；设置了 `CLAUDE_CONFIG_DIR` 时使用该目录下的 `settings.json`，位置规则见 [Claude Code 配置说明](https://code.claude.com/docs/en/settings)。
 
@@ -63,10 +63,10 @@
 | --- | --- |
 | 服务地址 | `https://codex.ximuai.com` |
 | API 协议 | Responses API（`responses`） |
-| 模型与审查模型 | 使用界面所选模型，默认 `gpt-6.1-sol` |
+| 模型与审查模型 | 使用界面所选模型 |
 | 推理强度 | 高（`high`） |
 
-模型下拉框提供 `gpt-6.1-sol`、`gpt-6-sol`、`gpt-6-astra`、`gpt-5.6-sol` 和 `gpt-5.6-terra`。切换模型本身不会写入配置，点击“启动ChatGPT”后生效。
+模型下拉框不内置固定列表；选定密钥后会自动从中转站获取该密钥可用的模型；获取失败时可点击 API 密钥右侧的“刷新”重试。获取完成前显示上次保存的模型；已保存的模型不在新列表中时会自动选中第一个并提示确认。切换模型本身不会写入配置，点击“启动ChatGPT”后生效。
 
 此外，生成的配置会设置 `disable_response_storage = true`、`network_access = "enabled"`，并启用 `features.goals`。只有 Windows 写入 `windows_wsl_setup_acknowledged = true`；macOS 指定 `cli_auth_credentials_store = "file"`，确保客户端读取本次写入的 API 密钥，而非复用原有系统凭据。
 
