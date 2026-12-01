@@ -355,9 +355,10 @@ export default function App() {
       </div>
       <div id="connection-panel" role="tabpanel" aria-labelledby={`tab-${target}`}>
       <div className="group-field" aria-busy={groupsLoading}>
-        <label htmlFor="key-group">密钥分组</label>
+        <label id="key-group-label">密钥分组</label>
         <select
           id="key-group"
+          aria-labelledby="key-group-label"
           value={selectedGroupId}
           onChange={(event) => { const groupId = event.target.value; setSelectedGroupId(groupId); setSelectedKeyId(""); setGroupNotice(""); setError(""); setStatus(""); rememberSelection({ groupId, keyId: "", model: selectedModel }); }}
           disabled={busy || groupsLoading || groups.length === 0}
@@ -374,10 +375,10 @@ export default function App() {
       </div>
       {selectedGroupId && <div className="group-field" aria-busy={keysLoading}>
         <div className="field-heading">
-          <label htmlFor="api-key">API 密钥</label>
+          <label id="api-key-label">API 密钥</label>
           <button className="quiet-button refresh-keys" type="button" onClick={() => setKeyLoadAttempt((attempt) => attempt + 1)} disabled={busy || keysLoading} aria-label="重新加载密钥">{keyError ? "重新加载" : "刷新"}</button>
         </div>
-        <select id="api-key" value={selectedKeyId} onChange={(event) => { const keyId = event.target.value; setSelectedKeyId(keyId); setKeyNotice(""); rememberSelection({ groupId: selectedGroupId, keyId, model: selectedModel }); }} disabled={busy || !keysReady || groupKeys.length === 0} aria-describedby={keyError ? "key-error" : groupKeys.length === 0 && keysReady ? "key-hint" : undefined}>
+        <select id="api-key" aria-labelledby="api-key-label" value={selectedKeyId} onChange={(event) => { const keyId = event.target.value; setSelectedKeyId(keyId); setKeyNotice(""); rememberSelection({ groupId: selectedGroupId, keyId, model: selectedModel }); }} disabled={busy || !keysReady || groupKeys.length === 0} aria-describedby={keyError ? "key-error" : groupKeys.length === 0 && keysReady ? "key-hint" : undefined}>
           {!keysReady && <option value="" disabled>{keyError ? "密钥加载失败" : "正在加载密钥..."}</option>}
           {keysReady && groupKeys.length === 0 && <option value="" disabled>当前分组暂无密钥</option>}
           {keysReady && groupKeys.map((key) => <option key={key.id} value={key.id}>{key.name || "未命名密钥"}（{key.preview}）</option>)}
@@ -390,8 +391,8 @@ export default function App() {
         </>}
       </div>}
       {selectedGroupId && <div className="group-field" aria-busy={modelsLoading}>
-        <label htmlFor="codex-model">模型</label>
-        <select id="codex-model" value={selectedModel} onChange={(event) => { const model = event.target.value; setSelectedModel(model); rememberSelection({ groupId: selectedGroupId, keyId: selectedKeyId || (savedSelection.current?.groupId === selectedGroupId ? savedSelection.current.keyId : ""), model }); }} disabled={busy || modelsLoading || modelOptions.length === 0}>
+        <label id="codex-model-label">模型</label>
+        <select id="codex-model" aria-labelledby="codex-model-label" value={selectedModel} onChange={(event) => { const model = event.target.value; setSelectedModel(model); rememberSelection({ groupId: selectedGroupId, keyId: selectedKeyId || (savedSelection.current?.groupId === selectedGroupId ? savedSelection.current.keyId : ""), model }); }} disabled={busy || modelsLoading || modelOptions.length === 0}>
           {modelOptions.length === 0 && <option value="" disabled>{modelsLoading ? "正在获取模型..." : modelError ? "模型获取失败" : "请先选择 API 密钥"}</option>}
           {modelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
         </select>
