@@ -49,9 +49,10 @@ struct Session {
 #[derive(Clone, Deserialize, Serialize)] struct AvailableGroup { id: i64, name: String, platform: String }
 #[derive(Serialize)] struct CreateKeyRequest<'a> { name: &'a str, group_id: i64 }
 #[derive(Deserialize, Serialize)] struct ProvisionedKey { id: i64, secret: String, #[serde(default)] group_id: Option<i64> }
-#[derive(Serialize)] struct EnableResult { balance: f64, key_created: bool, key: AvailableKey, launch_error: Option<String> }
+#[derive(Serialize)] struct EnableResult { balance: f64, key: AvailableKey, launch_error: Option<String> }
 #[derive(Serialize)] struct ResetLoginResult { launch_error: Option<String> }
-#[derive(Serialize)] struct ConfigureClaudeResult { balance: f64, key_created: bool, key: AvailableKey }
+#[derive(Serialize)] struct ConfigureClaudeResult { balance: f64, key: AvailableKey }
+#[derive(Serialize)] struct CreateKeyResult { key: AvailableKey, key_created: bool }
 
 fn err(message: impl Into<String>) -> String { message.into() }
 
@@ -309,7 +310,7 @@ async fn list_group_keys(state: State<'_, AppState>, group_id: i64) -> Result<Ve
 }
 
 #[tauri::command]
-async fn configure_claude(state: State<'_, AppState>, group_id: i64, key_id: Option<i64>, model: String) -> Result<ConfigureClaudeResult, String> {
+async fn configure_claude(state: State<'_, AppState>, group_id: i64, key_id: i64, model: String) -> Result<ConfigureClaudeResult, String> {
     let model = model.trim().to_owned();
     claude::validate_model(&model)?;
     let settings_path = claude::settings_path()?;
@@ -317,45 +318,59 @@ async fn configure_claude(state: State<'_, AppState>, group_id: i64, key_id: Opt
     let session = current.as_mut().ok_or_else(|| err("请先登录。"))?;
     let client = Client::new();
     let account = get_account(&client, session).await?;
-    let (api_key, key_created) = resolve_group_key(&client, session, group_id, key_id, "anthropic").await?;
+    let api_key = resolve_group_key(&client, session, group_id, key_id, "anthropic").await?;
     drop(current);
     let key = api_key.available();
     tauri::async_runtime::spawn_blocking(move || claude::write_settings(&settings_path, &api_key.key, &model)).await
         .map_err(|_| err("Claude Code 配置保存任务异常。"))??;
-    Ok(ConfigureClaudeResult { balance: account.balance, key_created, key })
+    Ok(ConfigureClaudeResult { balance: account.balance, key })
 }
 
-async fn resolve_group_key(client: &Client, session: &mut Session, group_id: i64, key_id: Option<i64>, platform: &str) -> Result<(ApiKey, bool), String> {
+async fn validate_group(client: &Client, session: &mut Session, group_id: i64, platform: &str) -> Result<(), String> {
     if group_id <= 0 { return Err(err("请选择有效的密钥分组。")); }
     let groups: Vec<AvailableGroup> = request_with_session(client, session, || client.get(format!("{API_BASE}/groups/available"))).await?;
     if !groups.iter().any(|group| group.id == group_id && group.platform.trim().eq_ignore_ascii_case(platform)) {
         return Err(err("所选分组不可用或不支持当前客户端，请重新加载分组。"));
     }
-    if let Some(key_id) = key_id {
-        if key_id <= 0 { return Err(err("请选择有效的 API 密钥。")); }
-        let key: ApiKey = request_with_session(client, session, || client.get(format!("{API_BASE}/keys/{key_id}"))).await?;
-        if key.id != key_id || !key.usable_for_group(group_id) {
-            return Err(err("所选密钥不属于当前分组或已不可用，请重新加载密钥。"));
-        }
-        Ok((key, false))
-    } else {
-        // Recheck the group to avoid creating another dedicated key after a failed local write.
-        let existing = get_group_keys(client, session, group_id).await?
-            .into_iter().find(|key| key.name == KEY_NAME);
-        match existing {
-            Some(key) => Ok((key, false)),
-            None => {
-                let key: ApiKey = request_with_session(client, session, || client.post(format!("{API_BASE}/keys"))
-                    .json(&CreateKeyRequest { name: KEY_NAME, group_id })).await?;
-                if !key.usable_for_group(group_id) { return Err(err("新建密钥不可用，请重新加载密钥后重试。")); }
-                Ok((key, true))
-            }
-        }
+    Ok(())
+}
+
+async fn resolve_group_key(client: &Client, session: &mut Session, group_id: i64, key_id: i64, platform: &str) -> Result<ApiKey, String> {
+    validate_group(client, session, group_id, platform).await?;
+    if key_id <= 0 { return Err(err("请选择有效的 API 密钥。")); }
+    let key: ApiKey = request_with_session(client, session, || client.get(format!("{API_BASE}/keys/{key_id}"))).await?;
+    if key.id != key_id || !key.usable_for_group(group_id) {
+        return Err(err("所选密钥不属于当前分组或已不可用，请重新加载密钥。"));
     }
+    Ok(key)
 }
 
 #[tauri::command]
-async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: Option<i64>, model: String) -> Result<EnableResult, String> {
+async fn create_group_key(state: State<'_, AppState>, group_id: i64, platform: String) -> Result<CreateKeyResult, String> {
+    let platform = platform.trim();
+    if platform != "openai" && platform != "anthropic" { return Err(err("不支持的客户端类型。")); }
+    let mut current = state.session.lock().await;
+    let session = current.as_mut().ok_or_else(|| err("请先登录。"))?;
+    let client = Client::new();
+    validate_group(&client, session, group_id, platform).await?;
+
+    // Recheck the group's keys to avoid creating another dedicated key after a failed local write.
+    let existing = get_group_keys(&client, session, group_id).await?
+        .into_iter().find(|key| key.name == KEY_NAME);
+    let (api_key, key_created) = match existing {
+        Some(key) => (key, false),
+        None => {
+            let key: ApiKey = request_with_session(&client, session, || client.post(format!("{API_BASE}/keys"))
+                .json(&CreateKeyRequest { name: KEY_NAME, group_id })).await?;
+            if !key.usable_for_group(group_id) { return Err(err("新建密钥不可用，请重新加载密钥后重试。")); }
+            (key, true)
+        }
+    };
+    Ok(CreateKeyResult { key: api_key.available(), key_created })
+}
+
+#[tauri::command]
+async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: i64, model: String) -> Result<EnableResult, String> {
     let config = codex_config(&model)?;
     if group_id <= 0 { return Err(err("请选择有效的密钥分组。")); }
     let mut current = state.session.lock().await;
@@ -364,7 +379,7 @@ async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: Option<
         .map_err(|_| err("ChatGPT 客户端检测任务异常。"))??;
     let client = Client::new();
     let account = get_account(&client, session).await?;
-    let (api_key, key_created) = resolve_group_key(&client, session, group_id, key_id, "openai").await?;
+    let api_key = resolve_group_key(&client, session, group_id, key_id, "openai").await?;
     drop(current);
     let key = api_key.available();
     let record = ProvisionedKey { id: api_key.id, secret: api_key.key, group_id: Some(group_id) };
@@ -377,7 +392,7 @@ async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: Option<
         Ok(result) => result.err(),
         Err(_) => Some(err("ChatGPT 客户端重启任务异常。")),
     };
-    Ok(EnableResult { balance: account.balance, key_created, key, launch_error })
+    Ok(EnableResult { balance: account.balance, key, launch_error })
 }
 
 #[tauri::command]
@@ -389,7 +404,7 @@ async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, enable_codex, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
+pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, enable_codex, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
 
 #[cfg(test)]
 mod tests {

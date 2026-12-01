@@ -28,7 +28,7 @@ export function loadSelection(storage: Pick<Storage, "getItem">, email: string, 
     const saved = value as Partial<Selection>;
     return {
       groupId: typeof saved.groupId === "string" && /^[1-9]\d*$/.test(saved.groupId) ? saved.groupId : "",
-      keyId: typeof saved.keyId === "string" && (/^[1-9]\d*$/.test(saved.keyId) || saved.keyId === "create") ? saved.keyId : "",
+      keyId: typeof saved.keyId === "string" && /^[1-9]\d*$/.test(saved.keyId) ? saved.keyId : "",
       model: typeof saved.model === "string" && (target === "claude" ? CLAUDE_MODELS.includes(saved.model) : MODELS.includes(saved.model))
         ? saved.model : target === "claude" ? CLAUDE_DEFAULT_MODEL : DEFAULT_MODEL,
     };

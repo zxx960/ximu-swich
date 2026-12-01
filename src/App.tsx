@@ -6,9 +6,10 @@ import "./App.css";
 
 type Account = { email: string; balance: number };
 type AvailableKey = { id: number; name: string; preview: string };
-type EnableResult = { balance: number; key_created: boolean; key: AvailableKey; launch_error: string | null };
+type EnableResult = { balance: number; key: AvailableKey; launch_error: string | null };
 type ResetLoginResult = { launch_error: string | null };
-type ConfigureClaudeResult = { balance: number; key_created: boolean; key: AvailableKey };
+type ConfigureClaudeResult = { balance: number; key: AvailableKey };
+type CreateKeyResult = { key: AvailableKey; key_created: boolean };
 type KeyGroup = { id: number; name: string; platform: string };
 type SavedCredentials = { email: string; password: string };
 
@@ -24,6 +25,7 @@ export default function App() {
   const [balanceError, setBalanceError] = useState("");
   const [target, setTarget] = useState<ConnectionTarget>("chatgpt");
   const [busy, setBusy] = useState(false);
+  const [creatingKey, setCreatingKey] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [groups, setGroups] = useState<KeyGroup[]>([]);
@@ -148,10 +150,10 @@ export default function App() {
         const savedKeyId = saved?.groupId === selectedGroupId ? saved.keyId : "";
         const restoredKey = keys.find((key) => String(key.id) === savedKeyId);
         const preferred = restoredKey ?? keys.find((key) => key.name === "西牧ai") ?? keys[0];
-        const keyId = preferred ? String(preferred.id) : "create";
+        const keyId = preferred ? String(preferred.id) : "";
         setSelectedKeyId(keyId);
-        if (savedKeyId && savedKeyId !== "create" && !restoredKey) {
-          setKeyNotice(keys.length ? "上次选择的密钥已不可用，已选择其他可用密钥，请确认。" : `上次选择的密钥已不可用，${isClaude ? "保存配置" : "启动"}时将创建“西牧ai”密钥。`);
+        if (savedKeyId && !restoredKey) {
+          setKeyNotice(keys.length ? "上次选择的密钥已不可用，已选择其他可用密钥，请确认。" : "上次选择的密钥已不可用，请创建密钥。");
         }
         rememberSelection({ groupId: selectedGroupId, keyId, model: saved?.model ?? defaultModel });
       } catch (reason) {
@@ -194,12 +196,27 @@ export default function App() {
     }
   }
 
+  async function createKey() {
+    if (busy) return;
+    const groupId = selectedGroupId;
+    setBusy(true); setCreatingKey(true); setError(""); setStatus("正在创建密钥...");
+    try {
+      const result = await invoke<CreateKeyResult>("create_group_key", { groupId: Number(groupId), platform });
+      setGroupKeys((current) => [...current.filter((key) => key.id !== result.key.id), result.key]);
+      setSelectedKeyId(String(result.key.id));
+      setKeyNotice("");
+      rememberSelection({ groupId, keyId: String(result.key.id), model: selectedModel });
+      setStatus(result.key_created ? "已创建“西牧ai”密钥。" : "已存在“西牧ai”密钥，已自动选中。");
+    } catch (reason) { setStatus(""); setError(String(reason)); }
+    finally { setBusy(false); setCreatingKey(false); }
+  }
+
   async function enable() {
     if (busy || groupsLoading || !keysReady) return;
     const groupId = Number(selectedGroupId);
     if (!groups.some((group) => group.id === groupId)) { setError("请选择密钥分组。"); return; }
-    const keyId = selectedKeyId === "create" ? null : Number(selectedKeyId);
-    if (keyId === null ? groupKeys.length !== 0 : !groupKeys.some((key) => key.id === keyId)) {
+    const keyId = Number(selectedKeyId);
+    if (!groupKeys.some((key) => key.id === keyId)) {
       setError("请选择当前分组的 API 密钥。"); return;
     }
     const model = selectedModel.trim();
@@ -216,12 +233,12 @@ export default function App() {
       setSelectedModel(model);
       rememberSelection({ groupId: selectedGroupId, keyId: String(result.key.id), model });
       if (isClaude) {
-        setStatus(result.key_created ? "Claude Code 配置已保存，已创建“西牧ai”密钥。请重新打开 CLI 后使用。" : "Claude Code 配置已保存，请重新打开 CLI 后使用。");
+        setStatus("Claude Code 配置已保存，请重新打开 CLI 后使用。");
       } else if ("launch_error" in result && result.launch_error) {
         setStatus("");
         setError(`配置已保存，但客户端未能按新配置启动：${result.launch_error}`);
       } else {
-        setStatus(result.key_created ? "ChatGPT 已启动，已创建“西牧ai”密钥。" : "ChatGPT 已启动，已使用所选密钥。");
+        setStatus("ChatGPT 已启动，已使用所选密钥。");
       }
     } catch (reason) { setStatus(""); setError(String(reason)); }
     finally { setBusy(false); }
@@ -318,14 +335,17 @@ export default function App() {
           <label htmlFor="api-key">API 密钥</label>
           <button className="quiet-button refresh-keys" type="button" onClick={() => setKeyLoadAttempt((attempt) => attempt + 1)} disabled={busy || keysLoading} aria-label="重新加载密钥">{keyError ? "重新加载" : "刷新"}</button>
         </div>
-        <select id="api-key" value={selectedKeyId} onChange={(event) => { const keyId = event.target.value; setSelectedKeyId(keyId); setKeyNotice(""); rememberSelection({ groupId: selectedGroupId, keyId, model: selectedModel }); }} disabled={busy || !keysReady} aria-describedby={keyError ? "key-error" : groupKeys.length === 0 && keysReady ? "key-hint" : undefined}>
+        <select id="api-key" value={selectedKeyId} onChange={(event) => { const keyId = event.target.value; setSelectedKeyId(keyId); setKeyNotice(""); rememberSelection({ groupId: selectedGroupId, keyId, model: selectedModel }); }} disabled={busy || !keysReady || groupKeys.length === 0} aria-describedby={keyError ? "key-error" : groupKeys.length === 0 && keysReady ? "key-hint" : undefined}>
           {!keysReady && <option value="" disabled>{keyError ? "密钥加载失败" : "正在加载密钥..."}</option>}
-          {keysReady && groupKeys.length === 0 && <option value="create">创建“西牧ai”密钥</option>}
+          {keysReady && groupKeys.length === 0 && <option value="" disabled>当前分组暂无密钥</option>}
           {keysReady && groupKeys.map((key) => <option key={key.id} value={key.id}>{key.name || "未命名密钥"}（{key.preview}）</option>)}
         </select>
         {keyError && <div className="group-feedback"><p id="key-error" role="alert">{keyError}</p></div>}
         {keyNotice && <p className="subtle key-hint" role="status">{keyNotice}</p>}
-        {keysReady && groupKeys.length === 0 && <p id="key-hint" className="subtle key-hint">当前分组没有可用密钥，{isClaude ? "保存配置" : "启动"}时将创建名为“西牧ai”的密钥。</p>}
+        {keysReady && groupKeys.length === 0 && <>
+          <p id="key-hint" className="subtle key-hint">当前分组没有可用密钥，请先创建密钥。</p>
+          <button className="secondary-button create-key-button" type="button" onClick={() => void createKey()} disabled={busy}>{creatingKey ? "正在创建..." : "创建密钥"}</button>
+        </>}
       </div>}
       {selectedGroupId && <div className="group-field">
         <label htmlFor="codex-model">模型</label>

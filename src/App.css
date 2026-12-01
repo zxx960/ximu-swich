@@ -27,3 +27,4 @@
   background-position: right 12px center;
   background-size: 14px 14px;
 }
+.create-key-button{justify-self:start;min-height:36px;margin-top:2px;padding:0 16px;font-size:13px}
