@@ -401,7 +401,7 @@ export default function App() {
       </div>}
       {selectionError && <p className="subtle key-hint" role="alert">{selectionError}</p>}
       <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || modelsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : "启动ChatGPT"}</button>
-      <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : "保存配置后会重新启动 ChatGPT，正在进行的任务会中断。"}</p>
+      <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : "保存配置后会重新启动 ChatGPT。"}</p>
       {!isClaude && <button className="secondary-button restore-button" onClick={() => void resetChatGPTLogin()} disabled={busy} type="button">恢复原 ChatGPT 配置</button>}
       </div>
     </section>}
