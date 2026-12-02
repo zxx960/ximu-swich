@@ -64,6 +64,7 @@ pub fn write_config(dir: &Path, api_key: &str, models: &[String]) -> Result<(), 
         "inferenceGatewayAuthScheme": "bearer",
         "inferenceGatewayApiKey": api_key,
         "inferenceModels": models,
+        "alwaysStartWithDefaultModel": true,
         "disableDeploymentModeChooser": true
     });
     let config_bytes = serde_json::to_vec_pretty(&config).map_err(|_| "无法生成 Claude 配置。")?;
@@ -114,6 +115,7 @@ mod tests {
         assert_eq!(config["inferenceGatewayApiKey"], "sk-test-only");
         assert_eq!(config["inferenceModels"], serde_json::json!(models));
         assert_eq!(config["disableDeploymentModeChooser"], true);
+        assert_eq!(config["alwaysStartWithDefaultModel"], true);
         let meta = read_json(&dir.0.join("_meta.json"));
         assert_eq!(meta["appliedId"], CONFIG_ID);
         assert_eq!(meta["entries"][0]["id"], CONFIG_ID);

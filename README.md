@@ -58,7 +58,7 @@
 - macOS：`~/Library/Application Support/Claude-3p/configLibrary/`
 - Windows MSIX 安装若存在 `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalCache\Local\Claude-3p`，则使用该目录下的 `configLibrary`。
 
-程序会新增一份名为“西牧swich”的网关配置并设为当前使用，保留 `_meta.json` 中其他配置条目和其他字段，不删除 CC Switch 等已有配置。配置使用 `https://codex.ximuai.com` 作为推理网关；启动时把所选模型放在第一位、其余获取到的模型随后写入配置的模型列表，Claude 打开后默认使用所选模型，也可在 Claude 内切换；Claude 只显示它能识别的 Claude 模型名。保存配置后，程序会自动关闭并重新打开 Claude 桌面版；正在进行的任务会中断。
+程序会新增一份名为“西牧swich”的网关配置并设为当前使用，保留 `_meta.json` 中其他配置条目和其他字段，不删除 CC Switch 等已有配置。配置使用 `https://codex.ximuai.com` 作为推理网关；启动时把所选模型放在第一位、其余获取到的模型随后写入配置的模型列表，Claude 打开后默认使用所选模型，并让每个新对话都从所选模型开始（不沿用上次在 Claude 里选的模型），对话中仍可在 Claude 内切换；Claude 只显示它能识别的 Claude 模型名。保存配置后，程序会自动关闭并重新打开 Claude 桌面版；正在进行的任务会中断。
 
 ## Codex 配置
 
