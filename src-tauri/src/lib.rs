@@ -469,7 +469,9 @@ mod tests {
 
     impl ResetTestDir {
         pub(super) fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("quick-connect-reset-test-{}-{}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap()));
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("quick-connect-reset-test-{}-{}-{sequence}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap()));
             fs::create_dir(&path).unwrap();
             Self(path)
         }
