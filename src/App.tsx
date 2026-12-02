@@ -358,7 +358,7 @@ export default function App() {
       }}>
         <button id="tab-chatgpt" role="tab" type="button" aria-selected={target === "chatgpt"} aria-controls="connection-panel" tabIndex={target === "chatgpt" ? 0 : -1} disabled={busy} onClick={() => switchTarget("chatgpt")}>ChatGPT</button>
         <button id="tab-claude" role="tab" type="button" aria-selected={isClaude} aria-controls="connection-panel" tabIndex={isClaude ? 0 : -1} disabled={busy} onClick={() => switchTarget("claude")}>Claude Code</button>
-        <button id="tab-claude-desktop" role="tab" type="button" aria-selected={isClaudeDesktop} aria-controls="connection-panel" tabIndex={isClaudeDesktop ? 0 : -1} disabled={busy} onClick={() => switchTarget("claude-desktop")}>Claude</button>
+        <button id="tab-claude-desktop" role="tab" type="button" aria-selected={isClaudeDesktop} aria-controls="connection-panel" tabIndex={isClaudeDesktop ? 0 : -1} disabled={busy} onClick={() => switchTarget("claude-desktop")}>Claude客户端</button>
       </div>
       <div id="connection-panel" role="tabpanel" aria-labelledby={`tab-${target}`}>
       <div className="group-field" aria-busy={groupsLoading}>
