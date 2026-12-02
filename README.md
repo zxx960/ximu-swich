@@ -50,6 +50,16 @@
 
 设置文件中的密钥为明文，请妥善保护。已有终端的环境变量、项目配置或组织托管设置可能覆盖用户配置；如果未生效，可用 Claude Code 的 `/status` 检查配置来源，优先级见[官方说明](https://code.claude.com/docs/en/settings#settings-precedence)。
 
+## Claude 桌面版配置
+
+在“Claude”tab 选择 Anthropic 分组及其 API 密钥后，程序会自动获取模型列表；选择模型后，点击“启动 Claude”。程序会重新验证分组平台、密钥可用状态和所选模型，将第三方推理网关配置写入 Claude 桌面版配置目录：
+
+- Windows：`%LOCALAPPDATA%\Claude-3p\configLibrary\`
+- macOS：`~/Library/Application Support/Claude-3p/configLibrary/`
+- Windows MSIX 安装若存在 `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalCache\Local\Claude-3p`，则使用该目录下的 `configLibrary`。
+
+程序会新增一份名为“西牧swich”的网关配置并设为当前使用，保留 `_meta.json` 中其他配置条目和其他字段，不删除 CC Switch 等已有配置。配置使用 `https://codex.ximuai.com` 作为推理网关；启动时把所选模型放在第一位、其余获取到的模型随后写入配置的模型列表，Claude 打开后默认使用所选模型，也可在 Claude 内切换；Claude 只显示它能识别的 Claude 模型名。保存配置后，程序会自动关闭并重新打开 Claude 桌面版；正在进行的任务会中断。
+
 ## Codex 配置
 
 启用会整体替换以下文件，不会合并原有自定义配置：

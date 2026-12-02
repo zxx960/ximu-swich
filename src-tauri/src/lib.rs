@@ -7,6 +7,7 @@ use tokio::sync::Mutex;
 
 mod client;
 mod claude;
+mod claude_desktop;
 mod storage;
 mod files;
 
@@ -256,10 +257,10 @@ fn forget_saved_credentials() -> Result<(), String> { clear_saved_credentials() 
 #[tauri::command]
 async fn reset_chatgpt_login() -> Result<ResetLoginResult, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let app_id = client::find_client()?;
+        let app_id = client::find_client(client::ClientKind::ChatGpt)?;
         let (auth_path, config_path) = codex_paths()?;
-        reset_login_files(&auth_path, &config_path, || client::stop_client(&app_id))?;
-        let launch_error = client::launch_client(app_id).err();
+        reset_login_files(&auth_path, &config_path, || client::stop_client(client::ClientKind::ChatGpt, &app_id))?;
+        let launch_error = client::launch_client(client::ClientKind::ChatGpt, app_id).err();
         Ok(ResetLoginResult { launch_error })
     }).await.map_err(|_| err("ChatGPT 登录重置任务异常。"))?
 }
@@ -397,7 +398,7 @@ async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: i64, mo
     if group_id <= 0 { return Err(err("请选择有效的密钥分组。")); }
     let mut current = state.session.lock().await;
     let session = current.as_mut().ok_or_else(|| err("请先登录。"))?;
-    let app_id = tauri::async_runtime::spawn_blocking(client::find_client).await
+    let app_id = tauri::async_runtime::spawn_blocking(|| client::find_client(client::ClientKind::ChatGpt)).await
         .map_err(|_| err("ChatGPT 客户端检测任务异常。"))??;
     let client = Client::new();
     let account = get_account(&client, session).await?;
@@ -408,11 +409,43 @@ async fn enable_codex(state: State<'_, AppState>, group_id: i64, key_id: i64, mo
     write_codex(&record.secret, &config)?;
     save_record(&record)?;
     let launch_error = match tauri::async_runtime::spawn_blocking(move || {
-        client::stop_client(&app_id)?;
-        client::launch_client(app_id)
+        client::stop_client(client::ClientKind::ChatGpt, &app_id)?;
+        client::launch_client(client::ClientKind::ChatGpt, app_id)
     }).await {
         Ok(result) => result.err(),
         Err(_) => Some(err("ChatGPT 客户端重启任务异常。")),
+    };
+    Ok(EnableResult { balance: account.balance, key, launch_error })
+}
+
+#[tauri::command]
+async fn enable_claude_desktop(state: State<'_, AppState>, group_id: i64, key_id: i64, model: String) -> Result<EnableResult, String> {
+    let model = model.trim().to_owned();
+    if !valid_model_name(&model) { return Err(err("请选择有效的模型。")); }
+    if group_id <= 0 { return Err(err("请选择有效的密钥分组。")); }
+    let app_id = tauri::async_runtime::spawn_blocking(|| client::find_client(client::ClientKind::ClaudeDesktop)).await
+        .map_err(|_| err("Claude 客户端检测任务异常。"))??;
+    let mut current = state.session.lock().await;
+    let session = current.as_mut().ok_or_else(|| err("请先登录。"))?;
+    let client = Client::new();
+    let account = get_account(&client, session).await?;
+    let api_key = resolve_group_key(&client, session, group_id, key_id, "anthropic").await?;
+    drop(current);
+    let available_models = fetch_models(&client, &api_key.key).await?;
+    let models = claude_desktop::ordered_models(&model, available_models)
+        .ok_or_else(|| err("所选模型已不可用，请点击 API 密钥右侧的“刷新”后重新选择。"))?;
+    let key = api_key.available();
+    let write_app_id = app_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = claude_desktop::config_dir(&write_app_id)?;
+        claude_desktop::write_config(&dir, &api_key.key, &models)
+    }).await.map_err(|_| err("Claude 桌面版配置保存任务异常。"))??;
+    let launch_error = match tauri::async_runtime::spawn_blocking(move || {
+        client::stop_client(client::ClientKind::ClaudeDesktop, &app_id)?;
+        client::launch_client(client::ClientKind::ClaudeDesktop, app_id)
+    }).await {
+        Ok(result) => result.err(),
+        Err(_) => Some(err("Claude 客户端重启任务异常。")),
     };
     Ok(EnableResult { balance: account.balance, key, launch_error })
 }
@@ -426,7 +459,7 @@ async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, list_models, enable_codex, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
+pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, list_models, enable_codex, enable_claude_desktop, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
 
 #[cfg(test)]
 mod tests {

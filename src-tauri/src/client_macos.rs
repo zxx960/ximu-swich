@@ -1,3 +1,4 @@
+use super::ClientKind;
 use objc2::rc::{autoreleasepool, Retained};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_foundation::NSString;
@@ -10,16 +11,23 @@ use std::{
 
 // The Codex-based desktop client reads ~/.codex, including when named ChatGPT.
 // The classic ChatGPT app (com.openai.chat) uses a different configuration.
-const BUNDLE_ID: &str = "com.openai.codex";
+fn bundle_id(kind: ClientKind) -> &'static str {
+    match kind {
+        ClientKind::ChatGpt => "com.openai.codex",
+        ClientKind::ClaudeDesktop => "com.anthropic.claudefordesktop",
+    }
+}
 
-pub fn find_client() -> Result<String, String> {
+pub fn find_client(kind: ClientKind) -> Result<String, String> {
     autoreleasepool(|_| {
         let workspace = NSWorkspace::sharedWorkspace();
+        let missing = match kind {
+            ClientKind::ChatGpt => "未找到 Codex / ChatGPT 工作客户端，请先安装 macOS 版 Codex 客户端并打开一次。",
+            ClientKind::ClaudeDesktop => "未找到已安装的 Claude 客户端，请先安装 macOS 版 Claude 并打开一次。",
+        };
         let url = workspace
-            .URLForApplicationWithBundleIdentifier(&NSString::from_str(BUNDLE_ID))
-            .ok_or(
-                "未找到 Codex / ChatGPT 工作客户端，请先安装 macOS 版 Codex 客户端并打开一次。",
-            )?;
+            .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id(kind)))
+            .ok_or(missing)?;
         let path = url
             .path()
             .ok_or("无法读取 macOS 客户端安装位置。")?
@@ -54,7 +62,7 @@ fn running_clients(selected: &Path) -> Vec<Retained<NSRunningApplication>> {
         .collect()
 }
 
-pub fn stop_client(app_path: &str) -> Result<(), String> {
+pub fn stop_client(kind: ClientKind, app_path: &str) -> Result<(), String> {
     autoreleasepool(|_| {
         let apps = running_clients(Path::new(app_path));
         // Native AppKit termination does not require Apple Events automation permission.
@@ -64,7 +72,11 @@ pub fn stop_client(app_path: &str) -> Result<(), String> {
         let start = Instant::now();
         while apps.iter().any(|app| !app.isTerminated()) {
             if start.elapsed() >= Duration::from_secs(10) {
-                return Err("客户端未能退出，请完全退出 ChatGPT / Codex 后重试。".to_owned());
+                let message = match kind {
+                    ClientKind::ChatGpt => "客户端未能退出，请完全退出 ChatGPT / Codex 后重试。",
+                    ClientKind::ClaudeDesktop => "客户端未能退出，请完全退出 Claude 后重试。",
+                };
+                return Err(message.to_owned());
             }
             if start.elapsed() >= Duration::from_secs(5) {
                 for app in &apps {
@@ -79,14 +91,22 @@ pub fn stop_client(app_path: &str) -> Result<(), String> {
     })
 }
 
-pub fn launch_client(app_path: String) -> Result<u32, String> {
+pub fn launch_client(kind: ClientKind, app_path: String) -> Result<u32, String> {
+    let open_error = match kind {
+        ClientKind::ChatGpt => "无法启动客户端，请从「应用程序」手动打开 ChatGPT / Codex。",
+        ClientKind::ClaudeDesktop => "无法启动 Claude 客户端，请从「应用程序」手动打开。",
+    };
     let status = Command::new("/usr/bin/open")
         .arg("-a")
         .arg(&app_path)
         .status()
-        .map_err(|_| "无法启动客户端，请从「应用程序」手动打开 ChatGPT / Codex。")?;
+        .map_err(|_| open_error)?;
     if !status.success() {
-        return Err("macOS 未能启动客户端，请从「应用程序」手动打开 ChatGPT / Codex。".to_owned());
+        let failure = match kind {
+            ClientKind::ChatGpt => "macOS 未能启动客户端，请从「应用程序」手动打开 ChatGPT / Codex。",
+            ClientKind::ClaudeDesktop => "macOS 未能启动 Claude 客户端，请从「应用程序」手动打开。",
+        };
+        return Err(failure.to_owned());
     }
     autoreleasepool(|_| {
         let path = Path::new(&app_path);
@@ -95,7 +115,7 @@ pub fn launch_client(app_path: String) -> Result<u32, String> {
             // Exclude nested helper apps: wait for the selected main app to launch.
             if let Some(app) = running_clients(path).into_iter().find(|app| {
                 app.bundleIdentifier()
-                    .is_some_and(|id| id.to_string() == BUNDLE_ID)
+                    .is_some_and(|id| id.to_string() == bundle_id(kind))
                     && !app.isTerminated()
             }) {
                 let pid = app.processIdentifier();
@@ -105,7 +125,11 @@ pub fn launch_client(app_path: String) -> Result<u32, String> {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        Err("已请求打开客户端，但未检测到启动完成，请手动打开 ChatGPT / Codex 检查。".to_owned())
+        let message = match kind {
+            ClientKind::ChatGpt => "已请求打开客户端，但未检测到启动完成，请手动打开 ChatGPT / Codex 检查。",
+            ClientKind::ClaudeDesktop => "已请求打开 Claude 客户端，但未检测到启动完成，请手动打开检查。",
+        };
+        Err(message.to_owned())
     })
 }
 

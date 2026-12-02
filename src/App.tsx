@@ -55,8 +55,9 @@ export default function App() {
   selectedModelRef.current = selectedModel;
   const accountEmail = account?.email;
   const isClaude = target === "claude";
-  const platform = isClaude ? "anthropic" : "openai";
-  const platformLabel = isClaude ? "Claude" : "OpenAI";
+  const isClaudeDesktop = target === "claude-desktop";
+  const platform = isClaude || isClaudeDesktop ? "anthropic" : "openai";
+  const platformLabel = isClaude || isClaudeDesktop ? "Claude" : "OpenAI";
   const keysReady = !!selectedGroupId && loadedKeyGroupId === selectedGroupId && !keysLoading && !keyError;
   const modelOptions = selectedModel && !models.includes(selectedModel) ? [selectedModel, ...models] : models;
 
@@ -264,11 +265,13 @@ export default function App() {
     }
     const model = selectedModel.trim();
     if (!isValidModelName(model)) { setError("请选择模型。"); return; }
-    setBusy(true); setError(""); setStatus(isClaude ? "正在保存 Claude Code 配置..." : "正在保存配置并重新启动 ChatGPT...");
+    setBusy(true); setError(""); setStatus(isClaude ? "正在保存 Claude Code 配置..." : isClaudeDesktop ? "正在保存配置并重新启动 Claude..." : "正在保存配置并重新启动 ChatGPT...");
     try {
       const result = isClaude
         ? await invoke<ConfigureClaudeResult>("configure_claude", { groupId, keyId, model })
-        : await invoke<EnableResult>("enable_codex", { groupId, keyId, model });
+        : isClaudeDesktop
+          ? await invoke<EnableResult>("enable_claude_desktop", { groupId, keyId, model })
+          : await invoke<EnableResult>("enable_codex", { groupId, keyId, model });
       setAccount((current) => current ? { ...current, balance: result.balance } : current);
       setGroupKeys((current) => [...current.filter((key) => key.id !== result.key.id), result.key]);
       setSelectedKeyId(String(result.key.id));
@@ -281,7 +284,7 @@ export default function App() {
         setStatus("");
         setError(`配置已保存，但客户端未能按新配置启动：${result.launch_error}`);
       } else {
-        setStatus("ChatGPT 已启动，已使用所选密钥。");
+        setStatus(isClaudeDesktop ? "Claude 已启动，已使用所选密钥。" : "ChatGPT 已启动，已使用所选密钥。");
       }
     } catch (reason) { setStatus(""); setError(String(reason)); }
     finally { setBusy(false); }
@@ -346,12 +349,16 @@ export default function App() {
       <div className="client-tabs" role="tablist" aria-label="客户端配置" onKeyDown={(event) => {
         if (busy || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
-        const next = event.key === "Home" ? "chatgpt" : event.key === "End" ? "claude" : target === "chatgpt" ? "claude" : "chatgpt";
+        const order: ConnectionTarget[] = ["chatgpt", "claude", "claude-desktop"];
+        const index = order.indexOf(target);
+        const next = event.key === "Home" ? order[0] : event.key === "End" ? order[order.length - 1]
+          : order[(index + (event.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
         switchTarget(next);
         document.getElementById(`tab-${next}`)?.focus();
       }}>
-        <button id="tab-chatgpt" role="tab" type="button" aria-selected={!isClaude} aria-controls="connection-panel" tabIndex={isClaude ? -1 : 0} disabled={busy} onClick={() => switchTarget("chatgpt")}>ChatGPT</button>
+        <button id="tab-chatgpt" role="tab" type="button" aria-selected={target === "chatgpt"} aria-controls="connection-panel" tabIndex={target === "chatgpt" ? 0 : -1} disabled={busy} onClick={() => switchTarget("chatgpt")}>ChatGPT</button>
         <button id="tab-claude" role="tab" type="button" aria-selected={isClaude} aria-controls="connection-panel" tabIndex={isClaude ? 0 : -1} disabled={busy} onClick={() => switchTarget("claude")}>Claude Code</button>
+        <button id="tab-claude-desktop" role="tab" type="button" aria-selected={isClaudeDesktop} aria-controls="connection-panel" tabIndex={isClaudeDesktop ? 0 : -1} disabled={busy} onClick={() => switchTarget("claude-desktop")}>Claude</button>
       </div>
       <div id="connection-panel" role="tabpanel" aria-labelledby={`tab-${target}`}>
       <div className="group-field" aria-busy={groupsLoading}>
@@ -400,9 +407,9 @@ export default function App() {
         {modelNotice && <p className="subtle key-hint" role="status">{modelNotice}</p>}
       </div>}
       {selectionError && <p className="subtle key-hint" role="alert">{selectionError}</p>}
-      <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || modelsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : "启动ChatGPT"}</button>
-      <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : "保存配置后会重新启动 ChatGPT。"}</p>
-      {!isClaude && <button className="secondary-button restore-button" onClick={() => void resetChatGPTLogin()} disabled={busy} type="button">恢复原 ChatGPT 配置</button>}
+      <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || modelsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : isClaudeDesktop ? "启动 Claude" : "启动ChatGPT"}</button>
+      <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : isClaudeDesktop ? "保存配置后会重新启动 Claude。" : "保存配置后会重新启动 ChatGPT。"}</p>
+      {target === "chatgpt" && <button className="secondary-button restore-button" onClick={() => void resetChatGPTLogin()} disabled={busy} type="button">恢复原 ChatGPT 配置</button>}
       </div>
     </section>}
     <footer aria-live="polite" className={error ? "message error" : "message"}>{error || status || "https://codex.ximuai.com"}</footer>

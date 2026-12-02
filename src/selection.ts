@@ -1,4 +1,4 @@
-export type ConnectionTarget = "chatgpt" | "claude";
+export type ConnectionTarget = "chatgpt" | "claude" | "claude-desktop";
 
 export type Selection = { groupId: string; keyId: string; model: string };
 
@@ -8,7 +8,8 @@ export function isValidModelName(model: string) {
 
 function storageKey(email: string, target: ConnectionTarget) {
   // Preserve the existing ChatGPT storage key when adding a separate Claude profile.
-  return `quick-connect.selection.v1:${target === "claude" ? "claude:" : ""}${email.trim().toLowerCase()}`;
+  const prefix = target === "claude" ? "claude:" : target === "claude-desktop" ? "claude-desktop:" : "";
+  return `quick-connect.selection.v1:${prefix}${email.trim().toLowerCase()}`;
 }
 
 export function loadSelection(storage: Pick<Storage, "getItem">, email: string, target: ConnectionTarget = "chatgpt"): Selection | null {
