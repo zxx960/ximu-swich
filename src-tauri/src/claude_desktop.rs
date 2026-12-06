@@ -90,6 +90,32 @@ pub fn write_config(dir: &Path, api_key: &str, models: &[String]) -> Result<(), 
     crate::files::write(&meta_path, &meta_bytes, "quick-connect.tmp")
 }
 
+pub fn restore_config(dir: &Path) -> Result<(), String> {
+    let meta_path = dir.join("_meta.json");
+    let mut meta = read_meta(&meta_path)?;
+    let root = meta.as_object_mut().ok_or_else(|| INVALID_META.to_owned())?;
+    let mut changed = false;
+    if let Some(entries) = root.get_mut("entries").and_then(Value::as_array_mut) {
+        let before = entries.len();
+        entries.retain(|entry| entry.get("id").and_then(Value::as_str) != Some(CONFIG_ID));
+        changed = entries.len() != before;
+    }
+    if root.get("appliedId").and_then(Value::as_str) == Some(CONFIG_ID) {
+        root.remove("appliedId");
+        changed = true;
+    }
+    if changed {
+        let meta_bytes = serde_json::to_vec_pretty(&meta).map_err(|_| "无法生成 Claude 配置列表。")?;
+        crate::files::write(&meta_path, &meta_bytes, "quick-connect.tmp")?;
+    }
+    match fs::remove_file(dir.join(format!("{CONFIG_ID}.json"))) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return Err("无法删除 Claude 配置文件，请检查文件访问权限。".to_owned()),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +177,56 @@ mod tests {
         fs::write(dir.0.join("_meta.json"), br#"{"entries":{}}"#).unwrap();
         assert!(write_config(&dir.0, "sk-test-only", &test_models()).is_err());
         assert!(!dir.0.join(format!("{CONFIG_ID}.json")).exists());
+    }
+
+    #[test]
+    fn restore_removes_our_entry_and_file_keeping_others() {
+        let dir = ResetTestDir::new();
+        fs::write(dir.0.join("_meta.json"), serde_json::to_vec(&serde_json::json!({
+            "entries": [{ "id": "other-entry", "name": "CC Switch", "custom": true }],
+            "appliedId": "other-entry",
+            "other": "keep"
+        })).unwrap()).unwrap();
+        write_config(&dir.0, "sk-test-only", &test_models()).unwrap();
+        restore_config(&dir.0).unwrap();
+        let meta = read_json(&dir.0.join("_meta.json"));
+        let entries = meta["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["id"], "other-entry");
+        assert_eq!(entries[0]["custom"], true);
+        assert_eq!(meta["other"], "keep");
+        assert!(meta.get("appliedId").is_none());
+        assert!(!dir.0.join(format!("{CONFIG_ID}.json")).exists());
+    }
+
+    #[test]
+    fn restore_keeps_other_applied_id() {
+        let dir = ResetTestDir::new();
+        fs::write(dir.0.join("_meta.json"), serde_json::to_vec(&serde_json::json!({
+            "entries": [
+                { "id": "other-entry", "name": "CC Switch" },
+                { "id": CONFIG_ID, "name": CONFIG_NAME }
+            ],
+            "appliedId": "other-entry"
+        })).unwrap()).unwrap();
+        fs::write(dir.0.join(format!("{CONFIG_ID}.json")), b"{}").unwrap();
+        restore_config(&dir.0).unwrap();
+        let meta = read_json(&dir.0.join("_meta.json"));
+        assert_eq!(meta["appliedId"], "other-entry");
+        assert_eq!(meta["entries"].as_array().unwrap().len(), 1);
+        assert!(!dir.0.join(format!("{CONFIG_ID}.json")).exists());
+    }
+
+    #[test]
+    fn restore_missing_directory_and_invalid_meta() {
+        let dir = ResetTestDir::new();
+        let missing = dir.0.join("nope");
+        restore_config(&missing).unwrap();
+        assert!(!missing.join("_meta.json").exists());
+        fs::write(dir.0.join("_meta.json"), "broken").unwrap();
+        fs::write(dir.0.join(format!("{CONFIG_ID}.json")), b"{}").unwrap();
+        assert!(restore_config(&dir.0).is_err());
+        assert!(dir.0.join(format!("{CONFIG_ID}.json")).exists());
     }
 
     #[test]

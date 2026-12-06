@@ -266,6 +266,25 @@ async fn reset_chatgpt_login() -> Result<ResetLoginResult, String> {
 }
 
 #[tauri::command]
+async fn restore_claude_code() -> Result<bool, String> {
+    let path = claude::settings_path()?;
+    tauri::async_runtime::spawn_blocking(move || claude::restore_settings(&path))
+        .await.map_err(|_| err("Claude Code 配置恢复任务异常。"))?
+}
+
+#[tauri::command]
+async fn restore_claude_desktop() -> Result<ResetLoginResult, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let app_id = client::find_client(client::ClientKind::ClaudeDesktop)?;
+        let dir = claude_desktop::config_dir(&app_id)?;
+        client::stop_client(client::ClientKind::ClaudeDesktop, &app_id)?;
+        claude_desktop::restore_config(&dir)?;
+        let launch_error = client::launch_client(client::ClientKind::ClaudeDesktop, app_id).err();
+        Ok(ResetLoginResult { launch_error })
+    }).await.map_err(|_| err("Claude 配置恢复任务异常。"))?
+}
+
+#[tauri::command]
 async fn restore_session(state: State<'_, AppState>) -> Result<Option<Account>, String> {
     let mut current = state.session.lock().await;
     if current.is_none() {
@@ -459,7 +478,7 @@ async fn logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, list_models, enable_codex, enable_claude_desktop, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
+pub fn run() { tauri::Builder::default().plugin(tauri_plugin_opener::init()).manage(AppState::default()).invoke_handler(tauri::generate_handler![login, get_saved_credentials, forget_saved_credentials, reset_chatgpt_login, restore_claude_code, restore_claude_desktop, restore_session, refresh_balance, list_available_groups, list_group_keys, create_group_key, list_models, enable_codex, enable_claude_desktop, configure_claude, logout]).run(tauri::generate_context!()).expect("Tauri application failed"); }
 
 #[cfg(test)]
 mod tests {

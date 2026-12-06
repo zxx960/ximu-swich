@@ -305,6 +305,31 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function restoreClaudeCode() {
+    if (!window.confirm("将从 Claude Code 用户配置中移除西牧ai 的中转地址、密钥和模型设置，其他设置保持不变。是否继续？")) return;
+    setBusy(true); setError(""); setStatus("正在恢复 Claude Code 配置...");
+    try {
+      const restored = await invoke<boolean>("restore_claude_code");
+      setStatus(restored ? "Claude Code 配置已恢复，请重新打开 CLI 后生效。" : "Claude Code 未使用西牧ai 配置，无需恢复。");
+    } catch (reason) { setStatus(""); setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+
+  async function restoreClaudeDesktop() {
+    if (!window.confirm("将关闭并重新打开 Claude，移除西牧swich 配置并恢复客户端原有连接设置。客户端中正在进行的任务会中断。是否继续？")) return;
+    setBusy(true); setError(""); setStatus("正在恢复 Claude 配置...");
+    try {
+      const result = await invoke<ResetLoginResult>("restore_claude_desktop");
+      if (result.launch_error) {
+        setStatus("");
+        setError(`配置已恢复，请手动打开 Claude：${result.launch_error}`);
+      } else {
+        setStatus("Claude 配置已恢复，客户端已重新打开。");
+      }
+    } catch (reason) { setStatus(""); setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+
   async function signOut() { await invoke("logout"); setAccount(null); setPassword(""); setStatus(""); setError(""); setGroups([]); setSelectedGroupId(""); setGroupError(""); setGroupNotice(""); setGroupsLoading(false); setGroupKeys([]); setSelectedKeyId(""); setLoadedKeyGroupId(""); setKeyError(""); setKeyNotice(""); setSelectionError(""); savedSelection.current = null; setKeysLoading(false); setSelectedModel(""); modelRequest.current += 1; setModels([]); setModelsLoading(false); setModelNotice(""); setModelError(""); }
 
   async function openPurchase() {
@@ -410,6 +435,8 @@ export default function App() {
       <button className="primary-button enable-button" onClick={enable} disabled={busy || groupsLoading || modelsLoading || !keysReady || !selectedKeyId || !selectedModel.trim()} type="button">{busy ? "正在处理..." : isClaude ? "保存 Claude Code 配置" : isClaudeDesktop ? "启动 Claude" : "启动ChatGPT"}</button>
       <p className="subtle configuration-note">{isClaude ? "保存到 Claude Code 用户配置，重新打开 CLI 后生效。" : isClaudeDesktop ? "保存配置后会重新启动 Claude。" : "保存配置后会重新启动 ChatGPT。"}</p>
       {target === "chatgpt" && <button className="secondary-button restore-button" onClick={() => void resetChatGPTLogin()} disabled={busy} type="button">恢复原 ChatGPT 配置</button>}
+      {isClaude && <button className="secondary-button restore-button" onClick={() => void restoreClaudeCode()} disabled={busy} type="button">恢复原 Claude Code 配置</button>}
+      {isClaudeDesktop && <button className="secondary-button restore-button" onClick={() => void restoreClaudeDesktop()} disabled={busy} type="button">恢复原 Claude 配置</button>}
       </div>
     </section>}
     <footer aria-live="polite" className={error ? "message error" : "message"}>{error || status || "https://codex.ximuai.com"}</footer>
